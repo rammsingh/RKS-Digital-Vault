@@ -33,7 +33,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # Local-first dev CORS for frontend (localhost:3000 / 5173)
+    # Local-first CORS for desktop localhost and same-Wi-Fi mobile PWA clients
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
@@ -42,6 +42,7 @@ def create_app() -> FastAPI:
             "http://localhost:5173",
             "http://127.0.0.1:5173",
         ],
+        allow_origin_regex=r"^http://(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
