@@ -59,6 +59,7 @@ export interface GroupItem {
   width: number | null;
   height: number | null;
   format: string | null;
+  media_type?: "IMAGE" | "VIDEO";
   is_raw: boolean;
   is_corrupt: boolean;
   has_gps: boolean;
@@ -87,6 +88,7 @@ export interface FileRecord {
   width: number | null;
   height: number | null;
   format: string | null;
+  media_type?: "IMAGE" | "VIDEO";
   is_raw: boolean;
   is_corrupt: boolean;
   has_gps: boolean;
@@ -144,7 +146,7 @@ export const mediaUrl = (relativePath: string) =>
 export const vaultApi = {
   health: () => apiFetch<{ status: string; version: string }>("/api/health"),
 
-  startLocalScan: (root_path: string, max_hamming_distance = 8) =>
+  startLocalScan: (root_path: string, max_hamming_distance = 8, use_deep_ai = false) =>
     apiFetch<{
       job_id: string;
       total_files: number;
@@ -152,9 +154,10 @@ export const vaultApi = {
       skipped_files: number;
       corrupt_files: number;
       grouping?: { groups_created: number };
+      deep_ai?: { clip_groups_created?: number; skipped?: boolean; reason?: string } | null;
     }>("/api/scans/local", {
       method: "POST",
-      body: JSON.stringify({ root_path, max_hamming_distance }),
+      body: JSON.stringify({ root_path, max_hamming_distance, use_deep_ai }),
     }),
 
   getScanStatus: (jobId: string) =>
@@ -165,10 +168,11 @@ export const vaultApi = {
       processed_files: number;
     }>(`/api/scans/${encodeURIComponent(jobId)}/status`),
 
-  listGroups: (params?: { status?: string; match_type?: string; limit?: number; offset?: number }) => {
+  listGroups: (params?: { status?: string; match_type?: string; media_type?: string; limit?: number; offset?: number }) => {
     const qs = new URLSearchParams();
     if (params?.status) qs.set("status", params.status);
     if (params?.match_type) qs.set("match_type", params.match_type);
+    if (params?.media_type) qs.set("media_type", params.media_type);
     if (params?.limit) qs.set("limit", String(params.limit));
     if (params?.offset) qs.set("offset", String(params.offset));
     const suffix = qs.toString() ? `?${qs.toString()}` : "";

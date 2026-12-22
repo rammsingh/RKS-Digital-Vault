@@ -18,6 +18,7 @@ for p in (str(PROJECT_ROOT), str(MEDIA_ENGINE_DIR)):
 
 from backend.deps import get_active_db_path  # noqa: E402
 from database.db import get_connection, get_thumbnail_cache_dir, to_long_path  # noqa: E402
+import clip_engine  # noqa: E402
 import grouper  # noqa: E402
 import scanner  # noqa: E402
 import scorer  # noqa: E402
@@ -31,6 +32,7 @@ class LocalScanRequest(BaseModel):
     run_grouping: bool = True
     run_scoring: bool = True
     use_process_pool: bool = True
+    use_deep_ai: bool = False
 
 
 @router.post("/local")
@@ -48,18 +50,25 @@ def start_local_scan(payload: LocalScanRequest) -> dict[str, Any]:
     )
 
     group_summary = None
+    clip_summary = None
     score_summary = None
     if payload.run_grouping:
         group_summary = grouper.group_database_files(
             db_path=db_path,
             max_hamming_distance=payload.max_hamming_distance,
         )
+    if payload.use_deep_ai:
+        try:
+            clip_summary = clip_engine.find_clip_duplicates_in_db(db_path=db_path)
+        except RuntimeError as exc:
+            clip_summary = {"skipped": True, "reason": str(exc)}
     if payload.run_scoring and payload.run_grouping:
         score_summary = scorer.score_database_groups(db_path=db_path, compute_sharpness=True)
 
     return {
         **scan_summary,
         "grouping": group_summary,
+        "deep_ai": clip_summary,
         "scoring": score_summary,
     }
 

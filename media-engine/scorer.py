@@ -311,6 +311,141 @@ def recommend_best_candidate(
     return best["file_id"]
 
 
+VIDEO_WEIGHT_RESOLUTION = 35.0
+VIDEO_WEIGHT_QUALITY = 35.0
+VIDEO_WEIGHT_METADATA = 20.0
+VIDEO_WEIGHT_INTEGRITY = 10.0
+
+_CODEC_EFFICIENCY: dict[str, float] = {
+    "av1": 1.0,
+    "hevc": 0.98,
+    "h265": 0.98,
+    "vp9": 0.95,
+    "h264": 0.90,
+    "avc": 0.90,
+    "vp8": 0.82,
+    "mpeg4": 0.78,
+}
+
+
+def _is_video_member(rec: dict[str, Any]) -> bool:
+    meta = _parse_exif(rec.get("exif_json"))
+    if meta.get("media_type") == "VIDEO":
+        return True
+    fp = str(rec.get("file_path") or "").lower()
+    return fp.endswith((".mp4", ".mov", ".mkv", ".avi", ".m4v", ".webm", ".wmv", ".mts", ".m2ts", ".3gp"))
+
+
+def score_video_group_members(members: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Score video group members on a transparent 100-point scale:
+
+    - Resolution (35 pts)
+    - Bitrate / Codec Quality (35 pts)
+    - Metadata Completeness (20 pts)
+    - Audio / Stream Integrity (10 pts)
+    """
+    if not members:
+        return []
+
+    non_corrupt = [m for m in members if not m.get("is_corrupt")]
+    px_map = {m["file_id"]: (m.get("width") or 0) * (m.get("height") or 0) for m in non_corrupt}
+    meta_map = {m["file_id"]: _parse_exif(m.get("exif_json")) for m in members}
+    br_map = {m["file_id"]: float(meta_map[m["file_id"]].get("bitrate") or 0.0) for m in non_corrupt}
+
+    max_px = max(px_map.values(), default=0)
+    max_br = max(br_map.values(), default=0.0)
+
+    results: list[dict[str, Any]] = []
+    for m in members:
+        fid = m["file_id"]
+        meta = meta_map[fid]
+        if m.get("is_corrupt"):
+            breakdown = {
+                "is_corrupt": True,
+                "media_type": "VIDEO",
+                "resolution": {"score": 0.0, "max": VIDEO_WEIGHT_RESOLUTION},
+                "bitrate_codec": {"score": 0.0, "max": VIDEO_WEIGHT_QUALITY},
+                "metadata": {"score": 0.0, "max": VIDEO_WEIGHT_METADATA},
+                "integrity": {"score": 0.0, "max": VIDEO_WEIGHT_INTEGRITY},
+                "privacy": {"has_gps": bool(m.get("has_gps")), "gps_score_bonus": 0.0},
+                "summary": "Score set to 0 because video stream is corrupt.",
+            }
+            results.append(
+                {
+                    "file_id": fid,
+                    "total_score": 0.0,
+                    "score_breakdown": breakdown,
+                    "score_breakdown_json": json.dumps(breakdown),
+                    "has_gps": bool(m.get("has_gps")),
+                }
+            )
+            continue
+
+        px = px_map[fid]
+        res_score = (px / max_px) * VIDEO_WEIGHT_RESOLUTION if max_px > 0 else 0.0
+
+        br = br_map[fid]
+        codec = str(meta.get("codec") or "").lower()
+        codec_mult = _CODEC_EFFICIENCY.get(codec, 0.85)
+        br_ratio = (br / max_br) if max_br > 0 else 0.5
+        qual_score = br_ratio * codec_mult * VIDEO_WEIGHT_QUALITY
+
+        meta_score = 0.0
+        notes: list[str] = []
+        if meta.get("creation_time"):
+            meta_score += 10.0
+            notes.append("Has creation_time (+10)")
+        if codec:
+            meta_score += 5.0
+            notes.append(f"Codec: {codec} (+5)")
+        if meta.get("duration"):
+            meta_score += 5.0
+            notes.append(f"Duration: {meta['duration']}s (+5)")
+
+        integrity_score = 6.0  # non-corrupt video stream
+        if meta.get("has_audio"):
+            integrity_score += 4.0
+
+        total = round(min(100.0, max(0.0, res_score + qual_score + meta_score + integrity_score)), 2)
+        breakdown = {
+            "is_corrupt": False,
+            "media_type": "VIDEO",
+            "resolution": {
+                "score": round(res_score, 2),
+                "max": VIDEO_WEIGHT_RESOLUTION,
+                "dimensions": f"{m.get('width') or 0}x{m.get('height') or 0}",
+            },
+            "bitrate_codec": {
+                "score": round(qual_score, 2),
+                "max": VIDEO_WEIGHT_QUALITY,
+                "bitrate_bps": int(br),
+                "codec": codec or "unknown",
+            },
+            "metadata": {
+                "score": round(meta_score, 2),
+                "max": VIDEO_WEIGHT_METADATA,
+                "notes": notes,
+            },
+            "integrity": {
+                "score": round(integrity_score, 2),
+                "max": VIDEO_WEIGHT_INTEGRITY,
+                "has_audio": bool(meta.get("has_audio")),
+            },
+            "privacy": {"has_gps": bool(m.get("has_gps")), "gps_score_bonus": 0.0},
+            "summary": f"{m.get('width') or 0}x{m.get('height') or 0} {codec or 'video'}, {int(br / 1000)} kbps.",
+        }
+        results.append(
+            {
+                "file_id": fid,
+                "total_score": total,
+                "score_breakdown": breakdown,
+                "score_breakdown_json": json.dumps(breakdown),
+                "has_gps": bool(m.get("has_gps")),
+            }
+        )
+    return results
+
+
 def score_database_groups(
     db_path: str | Path | None = None,
     compute_sharpness: bool = True,
@@ -336,7 +471,10 @@ def score_database_groups(
                 (gid,),
             ).fetchall()
             members = [dict(r) for r in rows]
-            scored = score_group_members(members, compute_sharpness=compute_sharpness)
+            if members and all(_is_video_member(m) for m in members):
+                scored = score_video_group_members(members)
+            else:
+                scored = score_group_members(members, compute_sharpness=compute_sharpness)
             best_id = recommend_best_candidate(members, scored)
 
             group_updates.append((best_id, gid))

@@ -44,6 +44,7 @@ class ApproveCleanupRequest(BaseModel):
 def list_groups(
     status: str | None = Query(default=None),
     match_type: str | None = Query(default=None),
+    media_type: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
@@ -57,6 +58,22 @@ def list_groups(
         if match_type:
             clauses.append("g.match_type = ?")
             params.append(match_type)
+        if media_type and media_type.upper() == "VIDEO":
+            clauses.append(
+                """
+                EXISTS (
+                    SELECT 1 FROM duplicate_group_items vi
+                      JOIN files vf ON vi.file_id = vf.file_id
+                     WHERE vi.group_id = g.group_id
+                       AND (vf.exif_json LIKE '%"media_type": "VIDEO"%'
+                            OR lower(vf.file_path) LIKE '%.mp4'
+                            OR lower(vf.file_path) LIKE '%.mov'
+                            OR lower(vf.file_path) LIKE '%.mkv'
+                            OR lower(vf.file_path) LIKE '%.webm'
+                            OR lower(vf.file_path) LIKE '%.avi')
+                )
+                """
+            )
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         total = conn.execute(
@@ -112,6 +129,11 @@ def get_group_detail(group_id: str) -> dict[str, Any]:
         items = []
         for r in rows:
             d = dict(r)
+            exif_parsed = parse_json_field(d["exif_json"])
+            is_video = bool(
+                (isinstance(exif_parsed, dict) and exif_parsed.get("media_type") == "VIDEO")
+                or str(d.get("file_path") or "").lower().endswith((".mp4", ".mov", ".mkv", ".webm", ".avi"))
+            )
             items.append(
                 {
                     "file_id": d["file_id"],
@@ -121,10 +143,11 @@ def get_group_detail(group_id: str) -> dict[str, Any]:
                     "width": d["width"],
                     "height": d["height"],
                     "format": d["format"],
+                    "media_type": "VIDEO" if is_video else "IMAGE",
                     "is_raw": bool(d["is_raw"]),
                     "is_corrupt": bool(d["is_corrupt"]),
                     "has_gps": bool(d["has_gps"]),
-                    "exif": parse_json_field(d["exif_json"]),
+                    "exif": exif_parsed,
                     "thumbnail_url": f"/api/media/thumb/{d['file_id']}",
                     "original_url": f"/api/media/original/{d['file_id']}",
                     "user_decision": d["user_decision"],

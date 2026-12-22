@@ -18,10 +18,13 @@ from pathlib import Path
 from typing import Any, Sequence
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+MEDIA_ENGINE_DIR = Path(__file__).resolve().parent
+for _p in (str(PROJECT_ROOT), str(MEDIA_ENGINE_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from database.db import BATCH_SIZE, batch_insert, get_connection, init_db  # noqa: E402
+import video_engine  # noqa: E402
 
 DEFAULT_MAX_HAMMING = 8
 
@@ -190,8 +193,13 @@ def group_records(
     and ``members`` (each with ``file_id`` and ``total_score``).
     """
     valid = [r for r in records if not r.get("is_corrupt")]
+    video_records = [r for r in valid if video_engine.is_video_record(r)]
+    image_records = [r for r in valid if not video_engine.is_video_record(r)]
+
+    video_groups = video_engine.group_video_records(video_records)
+    valid = image_records
     if len(valid) < 2:
-        return []
+        return video_groups
 
     by_id: dict[str, dict[str, Any]] = {r["file_id"]: r for r in valid}
     uf = _UnionFind(list(by_id.keys()))
@@ -259,6 +267,7 @@ def group_records(
             }
         )
 
+    groups.extend(video_groups)
     groups.sort(key=lambda g: g["group_id"])
     return groups
 

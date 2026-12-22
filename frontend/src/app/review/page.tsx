@@ -27,11 +27,12 @@ import { basename, formatBytes, formatMB } from "@/lib/format";
 import { CompareModal } from "@/components/CompareModal";
 
 const MATCH_FILTERS = [
-  { key: "", label: "All" },
-  { key: "EXACT", label: "Exact" },
-  { key: "COMPRESSED", label: "Compressed" },
-  { key: "EDITED", label: "Edited" },
-  { key: "DIFF_RES", label: "Different Resolution" },
+  { key: "", label: "All", mediaType: "" },
+  { key: "EXACT", label: "Exact", mediaType: "" },
+  { key: "COMPRESSED", label: "Compressed", mediaType: "" },
+  { key: "EDITED", label: "Edited", mediaType: "" },
+  { key: "DIFF_RES", label: "Different Resolution", mediaType: "" },
+  { key: "VIDEOS", label: "Videos", mediaType: "VIDEO" },
 ];
 
 export default function ReviewPage() {
@@ -72,7 +73,8 @@ export default function ReviewPage() {
     setError(null);
     try {
       const res = await vaultApi.listGroups({
-        match_type: matchFilter || undefined,
+        match_type: matchFilter && matchFilter !== "VIDEOS" ? matchFilter : undefined,
+        media_type: matchFilter === "VIDEOS" ? "VIDEO" : undefined,
         limit: 500,
       });
       setGroups(res.items);
@@ -403,14 +405,25 @@ export default function ReviewPage() {
                         : "border-vault-border hover:border-slate-500"
                     } ${isFocused ? "outline outline-1 outline-slate-400" : ""}`}
                   >
-                    {/* Thumbnail */}
+                    {/* Thumbnail / Video Preview */}
                     <div className="relative aspect-video rounded-lg overflow-hidden bg-black/50 mb-2.5 flex items-center justify-center">
-                      <img
-                        src={mediaUrl(item.thumbnail_url)}
-                        alt={basename(item.file_path)}
-                        className="w-full h-full object-contain"
-                        loading="lazy"
-                      />
+                      {item.media_type === "VIDEO" ? (
+                        <video
+                          src={mediaUrl(item.original_url)}
+                          poster={mediaUrl(item.thumbnail_url)}
+                          controls
+                          preload="metadata"
+                          onClick={(e) => e.stopPropagation()}
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <img
+                          src={mediaUrl(item.thumbnail_url)}
+                          alt={basename(item.file_path)}
+                          className="w-full h-full object-contain"
+                          loading="lazy"
+                        />
+                      )}
                       <div className="absolute top-2 left-2 flex items-center gap-1">
                         {isSelected ? (
                           <CheckSquare className="w-5 h-5 text-vault-accent bg-black/60 rounded" />

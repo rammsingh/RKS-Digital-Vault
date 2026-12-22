@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import uuid
+import warnings
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
@@ -29,8 +30,10 @@ import xxhash
 from PIL import ExifTags, Image, ImageOps, UnidentifiedImageError
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+MEDIA_ENGINE_DIR = Path(__file__).resolve().parent
+for _p in (str(PROJECT_ROOT), str(MEDIA_ENGINE_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from database.db import (  # noqa: E402
     BATCH_SIZE,
@@ -41,6 +44,7 @@ from database.db import (  # noqa: E402
     init_db,
     to_long_path,
 )
+import video_engine  # noqa: E402
 
 RAW_EXTENSIONS: frozenset[str] = frozenset(
     {
@@ -55,7 +59,9 @@ RASTER_EXTENSIONS: frozenset[str] = frozenset(
         ".tif", ".tiff", ".gif", ".heic", ".heif",
     }
 )
-SUPPORTED_EXTENSIONS: frozenset[str] = RASTER_EXTENSIONS | RAW_EXTENSIONS
+SUPPORTED_EXTENSIONS: frozenset[str] = (
+    RASTER_EXTENSIONS | RAW_EXTENSIONS | video_engine.VIDEO_EXTENSIONS
+)
 
 HASH_CHUNK_SIZE = 1024 * 1024  # 1 MiB
 THUMBNAIL_WIDTH = 400
@@ -216,9 +222,15 @@ def process_single_file(
 ) -> dict[str, Any]:
     """Worker-safe function: hash, extract EXIF/pHash/dHash, and create thumbnail.
 
-    Designed to execute inside ``ProcessPoolExecutor`` workers without touching
-    SQLite. Always returns a dict compatible with ``database.db.batch_insert_files``.
+    Dispatches video files to ``video_engine.process_single_video``.
     """
+    if video_engine.is_video_path(file_path):
+        return video_engine.process_single_video(
+            file_path=file_path,
+            thumbnail_dir=thumbnail_dir,
+            thumbnail_width=thumbnail_width,
+        )
+
     norm_path = os.path.normpath(file_path)
     ext = os.path.splitext(norm_path)[1].lower()
     is_raw = 1 if ext in RAW_EXTENSIONS else 0
@@ -261,27 +273,29 @@ def process_single_file(
         return record
 
     try:
-        with Image.open(long_p) as img:
-            img.load()
-            width, height = img.size
-            record["width"] = width
-            record["height"] = height
-            record["format"] = (img.format or ext.lstrip(".")).upper()
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Corrupt EXIF data", category=UserWarning)
+            with Image.open(long_p) as img:
+                img.load()
+                width, height = img.size
+                record["width"] = width
+                record["height"] = height
+                record["format"] = (img.format or ext.lstrip(".")).upper()
 
-            phash_obj = imagehash.phash(img)
-            dhash_obj = imagehash.dhash(img)
-            record["phash_int"] = phash_to_int64(phash_obj)
-            exif_meta["dhash"] = str(dhash_obj)
+                phash_obj = imagehash.phash(img)
+                dhash_obj = imagehash.dhash(img)
+                record["phash_int"] = phash_to_int64(phash_obj)
+                exif_meta["dhash"] = str(dhash_obj)
 
-            pil_meta, has_gps = _extract_exif_pillow(img)
-            exif_meta.update(pil_meta)
+                pil_meta, has_gps = _extract_exif_pillow(img)
+                exif_meta.update(pil_meta)
 
-            record["thumbnail_path"] = _generate_webp_thumbnail(
-                img=img,
-                sha256_hex=sha_hex,
-                thumbnail_dir=thumbnail_dir,
-                width=thumbnail_width,
-            )
+                record["thumbnail_path"] = _generate_webp_thumbnail(
+                    img=img,
+                    sha256_hex=sha_hex,
+                    thumbnail_dir=thumbnail_dir,
+                    width=thumbnail_width,
+                )
     except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
         if is_raw:
             # Pillow may not natively decode proprietary RAW formats.

@@ -74,13 +74,23 @@ export function CompareModal({ left, right, onClose }: CompareModalProps) {
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
       >
-        <img
-          src={mediaUrl(item.original_url)}
-          alt={basename(item.file_path)}
-          draggable={false}
-          className="max-w-full max-h-full object-contain pointer-events-none transition-transform duration-75"
-          style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
-        />
+        {item.media_type === "VIDEO" ? (
+          <video
+            src={mediaUrl(item.original_url)}
+            poster={mediaUrl(item.thumbnail_url)}
+            controls
+            preload="metadata"
+            className="max-w-full max-h-full object-contain"
+          />
+        ) : (
+          <img
+            src={mediaUrl(item.original_url)}
+            alt={basename(item.file_path)}
+            draggable={false}
+            className="max-w-full max-h-full object-contain pointer-events-none transition-transform duration-75"
+            style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+          />
+        )}
       </div>
     </div>
   );

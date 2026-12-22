@@ -15,6 +15,7 @@ import { vaultApi } from "@/lib/api";
 
 export default function DashboardPage() {
   const [scanPath, setScanPath] = useState("");
+  const [useDeepAi, setUseDeepAi] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<string | null>(null);
   const [pendingGroups, setPendingGroups] = useState(0);
@@ -61,11 +62,16 @@ export default function DashboardPage() {
     setError(null);
     setScanProgress("Scanning folder, generating WebP thumbnails, grouping & scoring...");
     try {
-      const res = await vaultApi.startLocalScan(scanPath.trim());
+      const res = await vaultApi.startLocalScan(scanPath.trim(), 8, useDeepAi);
+      const aiNote = res.deep_ai
+        ? res.deep_ai.skipped
+          ? ` (OpenCLIP skipped: ${res.deep_ai.reason})`
+          : ` (OpenCLIP found ${res.deep_ai.clip_groups_created ?? 0} deep match groups)`
+        : "";
       setScanProgress(
         `Done: ${res.processed_files} processed, ${res.skipped_files} skipped (unchanged), ${
           res.grouping?.groups_created ?? 0
-        } duplicate groups found.`
+        } duplicate groups found.${aiNote}`
       );
       await loadStats();
     } catch (err) {
@@ -178,6 +184,15 @@ export default function DashboardPage() {
             {scanning ? "Scanning..." : "Start Scan"}
           </button>
         </form>
+
+        <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={useDeepAi}
+            onChange={(e) => setUseDeepAi(e.target.checked)}
+          />
+          Deep AI Scan (OpenCLIP ViT-B-32) — optional for heavily cropped, rotated, or color-graded photos
+        </label>
 
         {(scanning || scanProgress) && (
           <div className="space-y-2">
