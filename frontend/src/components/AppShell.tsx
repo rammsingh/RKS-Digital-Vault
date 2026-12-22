@@ -9,6 +9,7 @@ import {
   Images,
   LayoutDashboard,
   Menu,
+  Settings,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -20,6 +21,7 @@ const NAV_ITEMS = [
   { href: "/files", label: "File Explorer", icon: FolderSearch },
   { href: "/quarantine", label: "Quarantine", icon: ShieldCheck },
   { href: "/cloud-optimizer", label: "Cloud Optimizer", icon: Cloud },
+  { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {

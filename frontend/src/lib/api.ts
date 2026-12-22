@@ -315,4 +315,31 @@ export const vaultApi = {
       "/api/onedrive/offload/approve",
       { method: "POST", body: JSON.stringify(body) }
     ),
+
+  getLicenseStatus: () =>
+    apiFetch<{
+      tier: "FREE" | "PERSONAL_LIFETIME" | "BUSINESS_LIFETIME";
+      customer_name: string | null;
+      email: string | null;
+      issued_at: string | null;
+      valid: boolean;
+      features: string[];
+      max_local_files: number | null;
+      config: {
+        vault_data_dir: string;
+        default_quarantine_dir: string;
+        cool_drive_path: string;
+      };
+    }>("/api/license/status"),
+
+  activateLicense: (license_key: string) =>
+    apiFetch<{ tier: string; customer_name: string | null; valid: boolean }>(
+      "/api/license/activate",
+      { method: "POST", body: JSON.stringify({ license_key }) }
+    ),
+
+  deactivateLicense: () =>
+    apiFetch<{ deactivated: boolean; tier: string }>("/api/license/deactivate", {
+      method: "POST",
+    }),
 };
