@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Node / Next.js
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+
+# Local Vault Data / Secrets
+.env
+*.db
+*.db-wal
+*.db-shm
+.rks_vault_quarantine/
+pilot_dataset/
+token.json
+client_secrets.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
