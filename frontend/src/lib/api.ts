@@ -287,4 +287,32 @@ export const vaultApi = {
       `/api/gdrive/offload/${encodeURIComponent(offloadId)}/restore`,
       { method: "POST" }
     ),
+
+  connectOneDrive: (body: {
+    client_id?: string;
+    tenant_id?: string;
+    cool_drive_root?: string;
+    destination_type?: "local" | "azure_cool" | "onelake";
+  }) =>
+    apiFetch<{ connected: boolean; destination_type: string; cool_drive_root: string | null }>(
+      "/api/onedrive/connect",
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+
+  scanOneDrive: () =>
+    apiFetch<{ scanned_count: number }>("/api/onedrive/scan", { method: "POST" }),
+
+  getOneDriveReport: (oldMonths = 12, coldMonths = 12) =>
+    apiFetch<GDriveReport>(`/api/onedrive/report?old_months=${oldMonths}&cold_months=${coldMonths}`),
+
+  approveOneDriveOffload: (body: {
+    file_meta: Record<string, unknown>;
+    user_confirmed: boolean;
+    destination_type?: "local" | "azure_cool" | "onelake";
+    cool_drive_root?: string;
+  }) =>
+    apiFetch<{ offload_id: string; status: string; cool_drive_path: string }>(
+      "/api/onedrive/offload/approve",
+      { method: "POST", body: JSON.stringify(body) }
+    ),
 };

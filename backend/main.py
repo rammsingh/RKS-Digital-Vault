@@ -15,7 +15,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from backend.deps import get_active_db_path  # noqa: E402
-from backend.routers import files, gdrive, groups, media, quarantine, scans  # noqa: E402
+from backend.routers import files, gdrive, groups, media, onedrive, quarantine, scans  # noqa: E402
 
 
 @asynccontextmanager
@@ -53,6 +53,7 @@ def create_app() -> FastAPI:
     app.include_router(files.router)
     app.include_router(quarantine.router)
     app.include_router(gdrive.router)
+    app.include_router(onedrive.router)
     app.include_router(media.router)
 
     @app.get("/api/health", tags=["health"])
